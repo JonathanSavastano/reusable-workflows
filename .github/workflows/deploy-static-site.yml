@@ -1,0 +1,62 @@
+name: Deploy Static Site to AWS S3
+
+on:
+  workflow_call:
+    inputs:
+      aws_region:
+        description: 'AWS region'
+        required: true
+        type: string
+      bucket_name:
+        description: 'S3 bucket name'
+        required: true
+        type: string
+      cloudfront_distribution_id:
+        description: 'CloudFront distribution ID'
+        required: true
+        type: string
+      deploy_role_arn:
+        description: 'IAM role ARN for deployment'
+        required: true
+        type: string
+      node_version:
+        description: 'Node.js version'
+        required: false
+        type: string
+        default: '24'
+      app_directory:
+        description: 'Path to the application directory'
+        required: false
+        type: string
+        default: 'app'
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.app_directory }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node_version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.app_directory }}/package-lock.json
+
+      - run: npm ci
+      - run: npm run build
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.deploy_role_arn }}
+          aws-region: ${{ inputs.aws_region }}
+
+      - run: aws s3 sync dist/ "s3://${{ inputs.bucket_name }}" --delete
+
+      - run: aws cloudfront create-invalidation --distribution-id "${{ inputs.cloudfront_distribution_id }}" --paths "/*"
